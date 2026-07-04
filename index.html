@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AES-256 Web Crypto</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #f4f7f6;
+            padding: 40px 20px;
+            display: flex;
+            justify-content: center;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+            max-width: 500px;
+            width: 100%;
+        }
+        h2 { margin-top: 0; color: #333; }
+        textarea, input {
+            width: 100%;
+            padding: 10px;
+            margin: 10px 0 20px 0;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            box-sizing: border-box;
+        }
+        textarea { height: 100px; resize: vertical; }
+        .btn-group { display: flex; gap: 10px; }
+        button {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            color: white;
+        }
+        .btn-encrypt { background: #007bff; }
+        .btn-decrypt { background: #28a745; }
+        button:hover { opacity: 0.9; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>AES-256 Encryptor</h2>
+    
+    <label for="message">Message / Ciphertext:</label>
+    <textarea id="message" placeholder="Enter text to encrypt or decrypt..."></textarea>
+
+    <label for="password">Secret Password:</label>
+    <input type="password" id="password" placeholder="Enter encryption key...">
+
+    <div class="btn-group">
+        <button class="btn-encrypt" onclick="handleEncrypt()">Encrypt</button>
+        <button class="btn-decrypt" onclick="handleDecrypt()">Decrypt</button>
+    </div>
+</div>
+
+<script>
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
+
+async function deriveKey(password, salt) {
+    const baseKey = await window.crypto.subtle.importKey(
+        "raw",
+        textEncoder.encode(password),
+        "PBKDF2",
+        false,
+        ["deriveKey"]
+    );
+
+    return window.crypto.subtle.deriveKey(
+        {
+            name: "PBKDF2",
+            salt: salt,
+            iterations: 100000,
+            hash: "SHA-256"
+        },
+        baseKey,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"]
+    );
+}
+
+async function handleEncrypt() {
+    try {
+        const text = document.getElementById("message").value;
+        const password = document.getElementById("password").value;
+
+        if (!text || !password) return alert("Please fill in both fields!");
+
+        const salt = window.crypto.getRandomValues(new Uint8Array(16));
+        const iv = window.crypto.getRandomValues(new Uint8Array(12));
+        const key = await deriveKey(password, salt);
+
+        const encrypted = await window.crypto.subtle.encrypt(
+            { name: "AES-GCM", iv: iv },
+            key,
+            textEncoder.encode(text)
+        );
+
+        const resultArray = new Uint8Array(salt.length + iv.length + encrypted.byteLength);
+        resultArray.set(salt, 0);
+        resultArray.set(iv, salt.length);
+        resultArray.set(new Uint8Array(encrypted), salt.length + iv.length);
+
+        const base64Result = btoa(String.fromCharCode(...resultArray));
+        document.getElementById("message").value = base64Result;
+    } catch (e) {
+        alert("Encryption failed. Make sure you are running this on a local server or HTTPS site.");
+        console.error(e);
+    }
+}
+
+async function handleDecrypt() {
+    const base64Data = document.getElementById("message").value;
+    const password = document.getElementById("password").value;
+
+    if (!base64Data || !password) return alert("Please fill in both fields!");
+
+    try {
+        const binaryData = Uint8Array.from(atob(base64Data), c => c.charCodeAt(0));
+
+        const salt = binaryData.slice(0, 16);
+        const iv = binaryData.slice(16, 28);
+        const ciphertext = binaryData.slice(28);
+
+        const key = await deriveKey(password, salt);
+
+        const decrypted = await window.crypto.subtle.decrypt(
+            { name: "AES-GCM", iv: iv },
+            key,
+            ciphertext
+        );
+
+        document.getElementById("message").value = textDecoder.decode(decrypted);
+    } catch (error) {
+        alert("Decryption failed! Wrong password, corrupted data, or browser block.");
+        console.error(error);
+    }
+}
+</script>
+</body>
+</html>
